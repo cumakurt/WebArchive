@@ -39,6 +39,8 @@ import requests
 from prettytable import PrettyTable
 from termcolor import colored
 from tqdm import tqdm
+import dns.resolver
+
 
 # Global logger
 logger = None
@@ -313,6 +315,22 @@ def save_raw_data(domain: str, urls: List[str], output_dir: str) -> str:
         logger.error(f"Failed to save raw data: {e}")
         raise
 
+def dns_check_domain(subdomains):
+    valid_subdomains = []
+    resolver = dns.resolver.Resolver()
+    for domain in subdomains:
+        try:
+            answers = resolver.resolve(domain, "A")
+            if answers:
+                valid_subdomains.append(domain)
+            else:
+                answers = resolver.resolve(domain, "CNAME")
+                if answers:
+                    valid_subdomains.append(domain)
+        except: pass
+    return valid_subdomains
+
+
 def display_results(domain: str, subdomains: List[str], saved_files: Dict[str, str], 
                    raw_file: str, verbose: bool = False):
     """Display results with enhanced formatting."""
@@ -411,6 +429,10 @@ FEATURES:
     parser.add_argument('--exclude-words', 
                        help='Comma-separated words to exclude from subdomains (e.g., admin,test,dev)')
     
+    parser.add_argument('--valid-only', 
+                       action='store_true', 
+                       help='Only show valid subdomains (Subdomain is considered valid if it as A or CNAME record)')
+    
     parser.add_argument('--min-length', 
                        type=int, 
                        help='Minimum subdomain length (e.g., 10)')
@@ -482,6 +504,11 @@ def main():
         
         # Extract subdomains
         subdomains = extract_subdomains(urls)
+
+        # Dns check subdomains
+        if args.valid_only:
+            subdomains = dns_check_domain(subdomains)
+
         if not subdomains:
             print(colored("[WARNING] No subdomains could be extracted.", "yellow"))
             sys.exit(0)
@@ -491,6 +518,8 @@ def main():
             original_count = len(subdomains)
             subdomains = filter_subdomains(subdomains, filters)
             logger.info(f"Filtering reduced subdomains from {original_count} to {len(subdomains)}")
+
+        
         
         # Save results
         saved_files = save_results(domain, subdomains, args.output_dir, args.format)
